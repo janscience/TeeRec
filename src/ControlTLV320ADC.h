@@ -46,7 +46,7 @@ public:
   };
 
   enum HIGHPASS : uint8_t {
-    CUSTOM,
+    CUSTOM_HP,
     LOW_HP,
     MED_HP,
     HIGH_HP
@@ -65,9 +65,9 @@ public:
   };
 
   enum FULLSCALE : uint8_t {
-    FULLSCALE_275,
-    FULLSCALE_250,
-    FULLSCALE_137
+    FULLSCALE_275 = 0,
+    FULLSCALE_250 = 1,
+    FULLSCALE_137 = 2
   };
 
   /* Do not initialize TLV320 yet. */
@@ -191,8 +191,11 @@ public:
       Highpass cutoff frequencies:
       LOW_HP: 0.00025*rate
       MED_HP: 0.002*rate
-      HIGH_HP: 0.008*rate */
-  bool setFilters(LOWPASS lowpass=LINEAR, HIGHPASS highpass=LOW_HP);
+      HIGH_HP: 0.008*rate
+      CUSTOM_HP: take cutoff frequency from cutoff.
+      Needs to be called *after* the sampling rate has been set. */
+  bool setFilters(LOWPASS lowpass=LINEAR, HIGHPASS highpass=LOW_HP,
+		  float cutoff=0.0);
 
   /*! Enter power down mode. */
   bool powerdown();
@@ -220,7 +223,8 @@ protected:
 
   bool setActive();
 
-  uint32_t readCoefficient(uint8_t address);
+  uint32_t readCoefficient(uint16_t address);
+  bool writeCoefficient(uint16_t address, float coef);
   
   TwoWire *I2CBus;
   uint8_t I2CAddress;
@@ -241,6 +245,7 @@ protected:
   float MaxAmplmV;
   float PGAGain;
   float VolumeGain;
+  float Highpass;
   char PGAGainStr[8];
   char VolumeStr[8];
   char HighpassStr[8];
