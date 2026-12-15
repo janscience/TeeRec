@@ -101,7 +101,8 @@ public:
   /* Set sampling rate per channel in Hertz. */
   bool setRate(InputTDM &tdm, uint32_t rate);
 
-  /* Set resolution. Call before seting up channels. */
+  /* Set resolution of samples transmitted over TDM bus.
+     Call before seting up channels. */
   void setResolution(DATA_BITS bits);
 
   /* Return the input channel as a string. */
@@ -120,18 +121,33 @@ public:
   /* Set (microphone) bias voltage and fullscale reference VREF.
      Call this before setupI2S() or setupTDM(). */
   bool setBias(BIAS bias=BIAS_VREF, FULLSCALE fullscale=FULLSCALE_275);
-
-  /* Setup I2S output.
-     Get the recorded data with AudioInputI2S */
-  bool setupI2S();
   
-  /* Setup TDM output.
-     Call this after specifying sampling rate, resolution, and channels. */
-  bool setupTDM();
+  /* Setup ASI output.
+     Call this after specifying sampling rate, resolution, and channels.
+     Set tdm true for TDM bus, false for I2S bus.
+     Get recorded data from I2S bus with AudioInputI2S.
+     Set ASI configuration for registers ASI_CFG0 and ASI_CFG1.
+     ASI_CFG0 sets only the first 4 bits.
+     
+     ASI_CFG0 bit 0: TX_FILL (0 transmit 0, 1 use Hi-Z for unuesd cycles)
+     ASI_CFG0 bit 1: TX_EDGE (0 default, 1 inverted)
+     ASI_CFG0 bit 2: BCLK_POL (0 default, 1 inverted)
+     ASI_CFG0 bit 3: FSYNC_POL (0 default, 1 inverted)
+     ASI_CFG1 bit 7: TX_LSB (0 LSB for full cycle, 1 LSB for first half, Hi-Z for second)
+     ASI_CFG1 bit 5-6: TX_KEEPER (0 disabled, 1 enabled, 2 LSB one cycle, 3 LSB one and half cycles)
+     ASI_CFG1 bit 0-4: TX_OFFSET (0 - 31)
+
+     Notes:
+     - Set TX_FILL for shared bus.
+     - Set TX_EDGE at high sampling rates (see page 4 in sbaa383c.pdf)?
+     - Only for the one chip directly connected to host enable bus keeper and set TX_LSB
+  */
+  bool setup(bool tdm=true, uint8_t ASI_CFG0=0x00, uint8_t ASI_CFG1=0x00);
   
   /* Setup TDM output and notify tdm.
-     Call this after specifying sampling rate, resolution, and channels. */
-  bool setupTDM(InputTDM &tdm);
+     Call this after specifying sampling rate, resolution, and channels.
+     See setup() for details. */
+  bool setupTDM(InputTDM &tdm, uint8_t ASI_CFG0=0x00, uint8_t ASI_CFG1=0x00);
 
   /* The TDM bus on which this TLV320 chip transmits data. */
   InputTDM::TDM_BUS TDMBus() const { return Bus; };
@@ -249,6 +265,8 @@ protected:
   char PGAGainStr[8];
   char VolumeStr[8];
   char HighpassStr[8];
+  char ASICfg0Str[72];
+  char ASICfg1Str[48];
   
 };
 

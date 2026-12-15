@@ -150,7 +150,9 @@ ControlTLV320ADC::ControlTLV320ADC(TwoWire &wire, uint8_t address,
   Highpass(0.0),
   PGAGainStr("0dB"),
   VolumeStr("0dB"),
-  HighpassStr("0Hz")
+  HighpassStr("0Hz"),
+  ASICfg0Str("ASI_FORMAT=0 ASI_WLEN=3 FSYNC_POL=0 BCLK_POL=0 TX_EDGE=0 TX_FILL=0"),
+  ASICfg1Str("TX_LSB=0 TX_KEEPER=0 TX_OFFSET=0 ")
 {
   for (uint8_t c=0; c<4; c++)
     UseChannel[c] = 0;
@@ -159,6 +161,8 @@ ControlTLV320ADC::ControlTLV320ADC(TwoWire &wire, uint8_t address,
   setChip("TLV320ADC");
   add("Source", Input::SourceStrings[Source]);
   add("Impedance", ImpedanceStrings[0]);
+  add("ASI_CFG0", ASICfg0Str);
+  add("ASI_CFG1", ASICfg1Str);
   add("Lowpass", LowpassStrings[0]);
   add("Highpass", HighpassStr);
   add("PGAGain", PGAGainStr);
@@ -352,50 +356,36 @@ bool ControlTLV320ADC::setupChannels(uint8_t n_chans, Input::SOURCE source,
 }
 
 
-bool ControlTLV320ADC::setupI2S() {
+bool ControlTLV320ADC::setup(bool tdm, uint8_t ASI_CFG0, uint8_t ASI_CFG1) {
   // data format:
-  uint8_t fmt = 0x01;  // I2S
-  uint8_t val = 0;
-  //val &= ~0x01;        // TX_FILL, set for shared TDM bus!
-  val |= fmt << 6;     // ASI_FORMAT
-  val |= Bits << 4;    // ASI_WLEN
-  if (Rate > 75000)
-    val |= 0x02;       // TX_EDGE, see page 4 in sbaa383c.pdf
+  uint8_t fmt = tdm ? 0x00 : 0x01; // TDM or I2S;
+  uint8_t val = ASI_CFG0 & 0x0F;   // FSYNC_POL, BCLK_POL, TX_EDGE, TX_FILL
+  val |= fmt << 6;                 // ASI_FORMAT
+  val |= Bits << 4;                // ASI_WLEN
   if (!writeTLV(TLV320_ASI_CFG0_REG, val))
     return false;
-  // TODO: only for the one chip directly connected to host:
-  val = 0;
-  val |= 0x20;         // TX_KEEPER: Bus keeper is always enabled
-  val |= 0x80;         // TX_LSB: Transmit the LSB for the first half cycle and Hi-Z for the second half cycle 
-  if (!writeTLV(TLV320_ASI_CFG1_REG, val))
+  if (!writeTLV(TLV320_ASI_CFG1_REG, ASI_CFG1))
     return false;
-  return setActive();  
-}
-
-
-bool ControlTLV320ADC::setupTDM() {
-  // data format:
-  uint8_t fmt = 0x00;  // TDM
-  uint8_t val = 0;
-  //val &= ~0x01;        // TX_FILL, set for shared TDM bus!
-  val |= fmt << 6;     // ASI_FORMAT
-  val |= Bits << 4;    // ASI_WLEN
-  if (Rate > 75000)    // does not matter for 96kHz?
-    val |= 0x02;       // TX_EDGE, see page 4 in sbaa383c.pdf
-  if (!writeTLV(TLV320_ASI_CFG0_REG, val))
-    return false;
-  // TODO: only for the one chip directly connected to host:
-  val = 0;
-  val |= 0x20;         // TX_KEEPER: Bus keeper is always enabled
-  val |= 0x80;         // TX_LSB: Transmit the LSB for the first half cycle and Hi-Z for the second half cycle 
-  if (!writeTLV(TLV320_ASI_CFG1_REG, val))
-    return false;
+  // report setting:
+  sprintf(ASICfg0Str + 11, "%d", fmt);
+  ASICfg0Str[12] = ' ';
+  sprintf(ASICfg0Str + 22, "%d", Bits);
+  ASICfg0Str[23] = ' ';
+  ASICfg0Str[34] = (ASI_CFG0 & 0x08) > 0 ? '1' : '0';
+  ASICfg0Str[45] = (ASI_CFG0 & 0x04) > 0 ? '1' : '0';
+  ASICfg0Str[55] = (ASI_CFG0 & 0x02) > 0 ? '1' : '0';
+  ASICfg0Str[65] = (ASI_CFG0 & 0x01) > 0 ? '1' : '0';
+  ASICfg1Str[ 7] = (ASI_CFG1 & 0x80) > 0 ? '1' : '0';
+  sprintf(ASICfg1Str + 19, "%d", (ASI_CFG1 >> 5) & 0x03);
+  ASICfg1Str[20] = ' ';
+  sprintf(ASICfg1Str + 31, "%d", ASI_CFG1 & 0x1F);
   return setActive();
 }
 
 
-bool ControlTLV320ADC::setupTDM(InputTDM &tdm) {
-  if (!setupTDM())
+bool ControlTLV320ADC::setupTDM(InputTDM &tdm, uint8_t ASI_CFG0,
+				uint8_t ASI_CFG1) {
+  if (!setup(true, ASI_CFG0, ASI_CFG1))
     return false;
   const char *chan_strs[4];
   uint8_t j=0;
