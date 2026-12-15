@@ -517,6 +517,7 @@ void InputTDM::begin(Stream &stream) {
       (txPinMask > 0x01 ? I2S_TCR4_FCOMB_ENABLED_ON_WRITES : 0);
     I2S1_TCR5 = I2S_TCR5_WNW(31) | I2S_TCR5_W0W(31) | I2S_TCR5_FBT(31);
 
+    // configure receiver (sync'd to transmitter clocks)
     I2S1_RMR = 0;
     I2S1_RCR1 = I2S_RCR1_RFW(4);
     I2S1_RCR2 = I2S_RCR2_SYNC(rsync) | I2S_TCR2_BCP | I2S_RCR2_MSEL(1)
@@ -530,6 +531,25 @@ void InputTDM::begin(Stream &stream) {
     CORE_PIN23_CONFIG = 3;  // MCLK              on pin 23
     CORE_PIN21_CONFIG = 3;  // RX_BCLK           on pin 21
     CORE_PIN20_CONFIG = 3;  // RX_SYNC (LRCLK)   on pin 20
+
+    /*
+    Serial.printf("BCLK  pad: %08lX\n", CORE_PIN21_PADCONFIG); // 000010B0
+    Serial.printf("LRCLK pad: %08lX\n", CORE_PIN20_PADCONFIG); // 000010B0
+    // SRE=0 DSE=6 SPEED=2
+    
+    uint32_t slowpad = // IOMUXC_PAD_SRE    // slow slew rate
+      IOMUXC_PAD_DSE(7)   // 75 Ω drive strength
+      | IOMUXC_PAD_SPEED(1);  // lowest bandwidth setting
+
+    CORE_PIN21_PADCONFIG = (CORE_PIN21_PADCONFIG
+			    & ~(IOMUXC_PAD_SRE | IOMUXC_PAD_SPEED(3) |
+				IOMUXC_PAD_DSE(7))) | slowpad;
+    CORE_PIN20_PADCONFIG = (CORE_PIN20_PADCONFIG
+			    & ~(IOMUXC_PAD_SRE | IOMUXC_PAD_SPEED(3) |
+				IOMUXC_PAD_DSE(7))) | slowpad;
+    Serial.printf("BCLK  pad: %08lX\n", CORE_PIN21_PADCONFIG); // 00001010
+    Serial.printf("LRCLK pad: %08lX\n", CORE_PIN20_PADCONFIG); // 00001010
+    */
   }
   if (TDMUse & (1 << TDM2)) {
     // clear SAI2_CLK register locations
