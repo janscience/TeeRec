@@ -141,6 +141,26 @@ class InputTDM : public Input {
   // Calls setReverse(2).
   void setSwapLR(bool swap=true);
 
+  // MCLK is available on master clock pins 23 and 33.
+  bool useMCLKPin() const { return UseMCLK; }
+
+  // Slew rate enabled on clock pins.
+  bool sre() const { return (SRE == 1); }
+
+  // Output buffer bandwidth class 0-3 of clock pins, default=2. The lower the less aggressive edges..
+  uint8_t speed() const { return Speed; }
+
+  // Drive strength of clock pins. 0=driver off, 1=150Ω, 2=75Ω, 3=50Ω ... 7=20Ω (strongest), default=6.
+  uint8_t dse() const { return Speed; }
+
+  // Configure TDM bus pins of the Teensy.
+  // usemclk: make MCLK available on master clock pins 23 and 33.
+  // sre (slew rate enable): 0=slow slew rate (default), 1=fast slew rate
+  // speed: output buffer bandwidth class 0-3, default=2. The lower the less aggressive edges.
+  // dse (drive strength): 0=driver off, 1=150Ω, 2=75Ω, 3=50Ω ... 7=20Ω (strongest), default=6.
+  // If there is crosstalk make it weaker.
+  void configurePins(bool usemclk=true, uint8_t sre=0, uint8_t speed=2, uint8_t dse=6);
+
   // Return DMA counter for specified TDM bus.
   size_t counter(TDM_BUS bus) const;
   
@@ -189,6 +209,11 @@ protected:
   uint8_t DownSample;
   uint8_t NReverse;
   int8_t NRoll;
+
+  bool UseMCLK;
+  uint8_t SRE;
+  uint8_t Speed;
+  uint8_t DSE;
 
   char Channels[MaxChannelStr];
 

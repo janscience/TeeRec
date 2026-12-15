@@ -21,7 +21,11 @@ InputTDM::InputTDM(volatile sample_t *buffer, size_t nbuffer) :
   Input(buffer, nbuffer, TDM_FRAME_SIZE_32BIT*TDM_FRAMES/2),
   DownSample(1),
   NReverse(1),
-  NRoll(0) {
+  NRoll(0),
+  UseMCLK(true),
+  SRE(0),
+  Speed(2),
+  DSE(6) {
   TDM = this;
   setSource(SINGLE_ENDED);
   setDataResolution(16);
@@ -204,6 +208,14 @@ void InputTDM::setSwapLR(bool swap) {
 }
 
 
+void InputTDM::configurePins(bool usemclk, uint8_t sre, uint8_t speed, uint8_t dse) {
+  UseMCLK = usemclk;
+  SRE = sre & 0x01;
+  Speed = speed &= 0x03;
+  DSE = dse & 0x07;
+}
+
+
 size_t InputTDM::counter(TDM_BUS bus) const {
   return DMACounter[bus];
 }
@@ -291,6 +303,10 @@ void InputTDM::report(Stream &stream) {
   stream.printf("  highpass:   %s\n", hps);
   stream.printf("  nroll:      %d\n", NRoll);
   stream.printf("  nreverse:   %d\n", NReverse);
+  stream.printf("  MCLKpin:    %d\n", UseMCLK);
+  stream.printf("  SRE:        %d\n", SRE);
+  stream.printf("  SPEED:      %d\n", Speed);
+  stream.printf("  DSE:        %d\n", DSE);
   for (uint8_t bus=0; bus<2; bus++) {
     if (NChans[bus] > 0) {
       stream.printf("  mapping:    TDM%d", bus);
@@ -528,28 +544,25 @@ void InputTDM::begin(Stream &stream) {
       (rxPinMask > 0x01 ? I2S_RCR4_FCOMB_ENABLED_ON_READS : 0);
     I2S1_RCR5 = I2S_RCR5_WNW(31) | I2S_RCR5_W0W(31) | I2S_RCR5_FBT(31);
 
+    // configure pins:
     CORE_PIN23_CONFIG = 3;  // MCLK              on pin 23
     CORE_PIN21_CONFIG = 3;  // RX_BCLK           on pin 21
     CORE_PIN20_CONFIG = 3;  // RX_SYNC (LRCLK)   on pin 20
-
-    /*
-    Serial.printf("BCLK  pad: %08lX\n", CORE_PIN21_PADCONFIG); // 000010B0
-    Serial.printf("LRCLK pad: %08lX\n", CORE_PIN20_PADCONFIG); // 000010B0
-    // SRE=0 DSE=6 SPEED=2
+    if (!UseMCLK) {
+      pinMode(23, OUTPUT);    // disable MCLK on pin 23
+      digitalWrite(23, LOW);
+    }
     
-    uint32_t slowpad = // IOMUXC_PAD_SRE    // slow slew rate
-      IOMUXC_PAD_DSE(7)   // 75 Ω drive strength
-      | IOMUXC_PAD_SPEED(1);  // lowest bandwidth setting
+    // configure output clock pulses:    
+    uint32_t clearpadconfig = IOMUXC_PAD_SRE | IOMUXC_PAD_SPEED(3) | IOMUXC_PAD_DSE(7);
+    uint32_t padconfig = IOMUXC_PAD_SRE*SRE | IOMUXC_PAD_SPEED(Speed) | IOMUXC_PAD_DSE(DSE);
 
-    CORE_PIN21_PADCONFIG = (CORE_PIN21_PADCONFIG
-			    & ~(IOMUXC_PAD_SRE | IOMUXC_PAD_SPEED(3) |
-				IOMUXC_PAD_DSE(7))) | slowpad;
-    CORE_PIN20_PADCONFIG = (CORE_PIN20_PADCONFIG
-			    & ~(IOMUXC_PAD_SRE | IOMUXC_PAD_SPEED(3) |
-				IOMUXC_PAD_DSE(7))) | slowpad;
+    // defaults from Teensy library are 000010B0, i.e. SRE=0 DSE=6 SPEED=2
+    CORE_PIN21_PADCONFIG = (CORE_PIN21_PADCONFIG & ~clearpadconfig) | padconfig;
+    CORE_PIN20_PADCONFIG = (CORE_PIN20_PADCONFIG & ~clearpadconfig) | padconfig;
+    
     Serial.printf("BCLK  pad: %08lX\n", CORE_PIN21_PADCONFIG); // 00001010
     Serial.printf("LRCLK pad: %08lX\n", CORE_PIN20_PADCONFIG); // 00001010
-    */
   }
   if (TDMUse & (1 << TDM2)) {
     // clear SAI2_CLK register locations
@@ -586,9 +599,23 @@ void InputTDM::begin(Stream &stream) {
       | I2S_RCR4_FSE | I2S_RCR4_FSD;
     I2S2_RCR5 = I2S_RCR5_WNW(31) | I2S_RCR5_W0W(31) | I2S_RCR5_FBT(31);
 
+    // configure pins:
     CORE_PIN33_CONFIG = 2;  // MCLK            on pin 33
     CORE_PIN4_CONFIG  = 2;  // TX_BCLK         on pin 4
     CORE_PIN3_CONFIG  = 2;  // TX_SYNC (LRCLK) on pin 3
+
+    if (!UseMCLK) {
+      pinMode(33, OUTPUT);    // disable MCLK on pin 33
+      digitalWrite(23, LOW);
+    }
+    
+    // configure output clock pulses:    
+    uint32_t clearpadconfig = IOMUXC_PAD_SRE | IOMUXC_PAD_SPEED(3) | IOMUXC_PAD_DSE(7);
+    uint32_t padconfig = IOMUXC_PAD_SRE*SRE | IOMUXC_PAD_SPEED(Speed) | IOMUXC_PAD_DSE(DSE);
+
+    // defaults from Teensy library are 000010B0, i.e. SRE=0 DSE=6 SPEED=2
+    CORE_PIN4_PADCONFIG = (CORE_PIN4_PADCONFIG & ~clearpadconfig) | padconfig;
+    CORE_PIN3_PADCONFIG = (CORE_PIN3_PADCONFIG & ~clearpadconfig) | padconfig;
   }
 
 #endif
