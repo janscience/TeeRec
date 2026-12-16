@@ -560,9 +560,6 @@ void InputTDM::begin(Stream &stream) {
     // defaults from Teensy library are 000010B0, i.e. SRE=0 DSE=6 SPEED=2
     CORE_PIN21_PADCONFIG = (CORE_PIN21_PADCONFIG & ~clearpadconfig) | padconfig;
     CORE_PIN20_PADCONFIG = (CORE_PIN20_PADCONFIG & ~clearpadconfig) | padconfig;
-    
-    Serial.printf("BCLK  pad: %08lX\n", CORE_PIN21_PADCONFIG); // 00001010
-    Serial.printf("LRCLK pad: %08lX\n", CORE_PIN20_PADCONFIG); // 00001010
   }
   if (TDMUse & (1 << TDM2)) {
     // clear SAI2_CLK register locations
