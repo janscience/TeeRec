@@ -111,8 +111,8 @@ public:
 		 Device* dev6=0, Device* dev7=0, Device* dev8=0,
 		 Device* dev9=0, Device* dev10=0, Device* dev11=0);
 
-  /* Update CPU speed. */
-  void updateCPUSpeed();
+  /* Update CPU speed and extrnal EEPROM. */
+  void update();
 
   TeensyInfoAction TeensyInfoAct;
   PSRAMInfoAction PSRAMInfoAct;

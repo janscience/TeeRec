@@ -13,7 +13,7 @@ TeensyInfoAction::TeensyInfoAction(Menu &menu, const char *name,
   InfoAction(menu, name),
   Store(&storage),
   EEPROMLength("") {
-  snprintf(EEPROMLength, 16, "%ubytes", Store->length());
+  snprintf(EEPROMLength, 16, "%.0fkB", 0.001*Store->length());
   add("Board", teensyBoard());
   add("CPU speed", teensySpeedStr());
   add("Serial number", teensySN());
@@ -24,6 +24,7 @@ TeensyInfoAction::TeensyInfoAction(Menu &menu, const char *name,
 
 void TeensyInfoAction::update() {
   setValue("CPU speed", teensySpeedStr());
+  snprintf(EEPROMLength, 16, "%.0fkB", 0.001*Store->length());
 }
 
 
@@ -40,7 +41,7 @@ PSRAMInfoAction::PSRAMInfoAction(Menu &menu, const char *name) :
     sprintf(CCMStr, "%08lX (%.1f MHz)", CCM_CBCMR, frequency);
   }
 #endif
-  sprintf(SizeStr, "%u MB", size);
+  sprintf(SizeStr, "%uMB", size);
   add("Size", SizeStr);
   if (strlen(CCMStr) > 0)
     add("CCM_CBCMR", CCMStr);
@@ -292,7 +293,7 @@ DiagnosticMenu::DiagnosticMenu(Menu &menu,
 }
 
 
-void DiagnosticMenu::updateCPUSpeed() {
+void DiagnosticMenu::update() {
   TeensyInfoAct.update();
 }
 
