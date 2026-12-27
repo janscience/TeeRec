@@ -7,10 +7,14 @@
 #if defined(KINETISK) || defined(__IMXRT1062__)
 
 // DMA buffer:
+#define TDM_FRAME_SIZE_16BIT  16
 #define TDM_FRAME_SIZE_32BIT  8
 #define TDM_FRAMES  512
 DMAMEM __attribute__((aligned(32)))
-static uint32_t TDMBuffer32Bit[2][TDM_FRAMES*TDM_FRAME_SIZE_32BIT];
+static union {
+  uint16_t TDMBuffer16Bit[2][TDM_FRAMES*TDM_FRAME_SIZE_16BIT];
+  uint32_t TDMBuffer32Bit[2][TDM_FRAMES*TDM_FRAME_SIZE_32BIT];
+};
 
 DMAChannel InputTDM::DMA[2];
 
@@ -54,12 +58,18 @@ InputTDM::InputTDM(volatile sample_t *buffer, size_t nbuffer) :
 
 
 void InputTDM::setResolution(uint8_t bits) {
-  if (bits != 32) {
+  if (bits == 32) {
+    Bits = 32;
+    setDMABufferSize(TDM_FRAME_SIZE_32BIT*TDM_FRAMES/2);
+  }
+  else if (bits == 16) {
+    Bits = 16;
+    setDMABufferSize(TDM_FRAME_SIZE_16BIT*TDM_FRAMES/2);
+  }
+  else {
     Serial.printf("InputTDM::setResolution() -> resolution of %ubits not supported.\n", bits);
     Bits = 0;
   }
-  else
-    Bits = 32;
 }
 
 
@@ -521,7 +531,7 @@ void InputTDM::begin(Stream &stream) {
     // configure transmitter
     int tsync = 1;
     int rsync = 0;
-    int frame_size = 8; // 8 32-bit words per frame
+    int frame_size = Bits == 32 ? TDM_FRAME_SIZE_32BIT : TDM_FRAME_SIZE_16BIT; // 8 32-bit or 16 16-bit words per frame
 
     I2S1_TMR = 0;
     I2S1_TCR1 = I2S_TCR1_RFW(4);
@@ -735,7 +745,7 @@ void InputTDM::start() {
       // enable receive RE and bit clock BCE:
       I2S0_RCSR |= I2S_RCSR_RE | I2S_RCSR_BCE | I2S_RCSR_FRDE | I2S_RCSR_FR;
       I2S0_TCSR |= I2S_TCSR_TE | I2S_TCSR_BCE; // TX clock enable, because sync'd to TX
-      DMA[bus].attachInterrupt(ISR32Bit0);
+      DMA[bus].attachInterrupt(Bits == 32 ? ISR32Bit0 :  ISR16Bit0);
 
 #elif defined(__IMXRT1062__)
 
@@ -783,7 +793,10 @@ void InputTDM::start() {
       DMA[bus].TCD->BITER_ELINKNO = sizeof(TDMBuffer32Bit[bus]) / 4;
       DMA[bus].TCD->CSR = DMA_TCD_CSR_INTHALF | DMA_TCD_CSR_INTMAJOR;
       DMA[bus].triggerAtHardwareEvent(bus==TDM1?DMAMUX_SOURCE_SAI1_RX:DMAMUX_SOURCE_SAI2_RX);
-      DMA[bus].attachInterrupt(bus==TDM1?ISR32Bit0:ISR32Bit1);
+      if (Bits == 32)
+	DMA[bus].attachInterrupt(bus==TDM1?ISR32Bit0:ISR32Bit1);
+      else
+	DMA[bus].attachInterrupt(bus==TDM1?ISR16Bit0:ISR16Bit1);
 
       // TODO: zapDMA()? probably not, because we enable the DMAs only at the very end.
       //https://github.com/h4yn0nnym0u5e/Audio/blob/feature/multi-TDM/output_tdm.cpp
@@ -853,10 +866,66 @@ void InputTDM::stop() {
 }
 
 
+void InputTDM::TDMISR16Bit(uint8_t bus) {
+  uint32_t daddr = (uint32_t)(DMA[bus].TCD->DADDR);
+  DMA[bus].clearInterrupt();
+
+  const uint16_t *src;
+  if (daddr < (uint32_t)TDMBuffer16Bit[bus] + sizeof(TDMBuffer16Bit[bus]) / 2) {
+    // DMA is receiving to the first half of the buffer
+    // need to remove data from the second half
+    src = &TDMBuffer16Bit[bus][TDM_FRAMES*TDM_FRAME_SIZE_16BIT/2];
+  } else {
+    // DMA is receiving to the second half of the buffer
+    // need to remove data from the first half
+    src = &TDMBuffer16Bit[bus][0];
+  }
+
+  if (DataHead[bus] >= NBuffer)
+    DataHead[bus] -= NBuffer;
+
+#if IMXRT_CACHE_ENABLED >= 1
+  arm_dcache_delete((void*)src, sizeof(TDMBuffer16Bit[bus]) / 2);
+#endif
+  // copy from src into cyclic buffer:
+  uint8_t nchannels = NChans[bus];
+  uint8_t npins = NDataPins[bus];
+  sample_t buffer[nchannels];
+  for (size_t i=0; i < TDM_FRAMES/2/DownSample/npins; i++) {
+    const sample_t *slot = (const sample_t *)src;
+    const uint8_t *chanmap = ChanMap[bus];
+    for (uint8_t c=0; c < nchannels; c++)
+      buffer[*chanmap++] = *slot++; // TODO: what happens if part of frame is used only?
+    memcpy((void *)&Buffer[DataHead[bus]], (void *)buffer, sizeof(buffer));
+    DataHead[bus] += NChannels;
+    if (DataHead[bus] >= NBuffer)
+      DataHead[bus] -= NBuffer;
+    // next frames:
+    for (unsigned int j=0; j < DownSample; j++)
+      src += TDM_FRAME_SIZE_16BIT*npins;
+  }
+  DMACounter[bus]++;
+#if defined(__IMXRT1062__)
+  if (TDMUse == 3) {
+    if (DMACounter[TDM1] == DMACounter[TDM2]) {
+      if (DataHead[TDM1] < Index)
+	Cycle++;
+      Index = DataHead[TDM1];
+    }
+  } else
+#endif
+  {
+    if (DataHead[bus] < Index)
+      Cycle++;
+    Index = DataHead[bus];
+  }
+}
+
+
 void InputTDM::TDMISR32Bit(uint8_t bus) {
   uint32_t daddr = (uint32_t)(DMA[bus].TCD->DADDR);
   DMA[bus].clearInterrupt();
-  
+
   const uint32_t *src;
   if (daddr < (uint32_t)TDMBuffer32Bit[bus] + sizeof(TDMBuffer32Bit[bus]) / 2) {
     // DMA is receiving to the first half of the buffer
@@ -881,7 +950,7 @@ void InputTDM::TDMISR32Bit(uint8_t bus) {
   for (size_t i=0; i < TDM_FRAMES/2/DownSample/npins; i++) {
     const sample_t *slot = (const sample_t *)src;
     const uint8_t *chanmap = ChanMap[bus];
-    for (uint8_t c=0; c < nchannels; c++) {
+    for (uint8_t c=0; c < nchannels; c++) { // TODO: what happens if part of frame is used only?
       slot++;  // skip least significant word
       buffer[*chanmap++] = *slot++;
     }
@@ -891,7 +960,7 @@ void InputTDM::TDMISR32Bit(uint8_t bus) {
       DataHead[bus] -= NBuffer;
     // next frames:
     for (unsigned int j=0; j < DownSample; j++)
-      src += 8*npins;
+      src += TDM_FRAME_SIZE_32BIT*npins;
   }
   DMACounter[bus]++;
 #if defined(__IMXRT1062__)
@@ -911,15 +980,27 @@ void InputTDM::TDMISR32Bit(uint8_t bus) {
 }
 
 
+void InputTDM::ISR16Bit0() {
+  TDM->TDMISR16Bit(TDM1);
+}
+
+
 void InputTDM::ISR32Bit0() {
   TDM->TDMISR32Bit(TDM1);
 }
 
 
 #if defined(__IMXRT1062__)
+
+void InputTDM::ISR16Bit1() {
+  TDM->TDMISR16Bit(TDM2);
+}
+
+
 void InputTDM::ISR32Bit1() {
   TDM->TDMISR32Bit(TDM2);
 }
+
 #endif
 
 #endif

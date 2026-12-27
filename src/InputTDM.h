@@ -199,10 +199,13 @@ protected:
   volatile size_t DMACounter[2];  // total count of TDMBuffer segments
   volatile size_t DataHead[2];    // current index for each TDM bus for writing. Only used in isr.
 
-  // Transfer 32bit data from DMA buffer.
+  // Transfer data from DMA buffer.
+  void TDMISR16Bit(uint8_t tdm);
   void TDMISR32Bit(uint8_t tdm);
+  static void ISR16Bit0();
   static void ISR32Bit0();
 #if defined(__IMXRT1062__)
+  static void ISR16Bit1();
   static void ISR32Bit1();
 #endif
   
