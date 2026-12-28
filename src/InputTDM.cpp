@@ -10,11 +10,11 @@
 #define TDM_FRAME_SIZE_16BIT  16
 #define TDM_FRAME_SIZE_32BIT  8
 #define TDM_FRAMES  512
-DMAMEM __attribute__((aligned(32)))
-static union {
-  uint16_t TDMBuffer16Bit[2][TDM_FRAMES*TDM_FRAME_SIZE_16BIT];
-  uint32_t TDMBuffer32Bit[2][TDM_FRAMES*TDM_FRAME_SIZE_32BIT];
+union DMABuffer_t {
+  uint16_t Buffer16Bit[2][TDM_FRAMES*TDM_FRAME_SIZE_16BIT];
+  uint32_t Buffer32Bit[2][TDM_FRAMES*TDM_FRAME_SIZE_32BIT];
 };
+static DMAMEM __attribute__((aligned(32))) DMABuffer_t TDMDMA;
 
 DMAChannel InputTDM::DMA[2];
 
@@ -734,11 +734,11 @@ void InputTDM::start() {
       DMA[bus].TCD->ATTR = DMA_TCD_ATTR_SSIZE(2) | DMA_TCD_ATTR_DSIZE(2);
       DMA[bus].TCD->NBYTES_MLNO = 4;
       DMA[bus].TCD->SLAST = 0;
-      DMA[bus].TCD->DADDR = TDMBuffer32Bit[bus];
+      DMA[bus].TCD->DADDR = TDMDMA.Buffer32Bit[bus];
       DMA[bus].TCD->DOFF = 4;
-      DMA[bus].TCD->CITER_ELINKNO = sizeof(TDMBuffer32Bit[bus]) / 4;
-      DMA[bus].TCD->DLASTSGA = -sizeof(TDMBuffer32Bit[bus]);
-      DMA[bus].TCD->BITER_ELINKNO = sizeof(TDMBuffer32Bit[bus]) / 4;
+      DMA[bus].TCD->CITER_ELINKNO = sizeof(TDMDMA.Buffer32Bit[bus]) / 4;
+      DMA[bus].TCD->DLASTSGA = -sizeof(TDMDMA.Buffer32Bit[bus]);
+      DMA[bus].TCD->BITER_ELINKNO = sizeof(TDMDMA.Buffer32Bit[bus]) / 4;
       DMA[bus].TCD->CSR = DMA_TCD_CSR_INTHALF | DMA_TCD_CSR_INTMAJOR;
       DMA[bus].triggerAtHardwareEvent(DMAMUX_SOURCE_I2S0_RX);
 
@@ -786,11 +786,11 @@ void InputTDM::start() {
       DMA[bus].TCD->ATTR = DMA_TCD_ATTR_SSIZE(2) | DMA_TCD_ATTR_DSIZE(2);
       DMA[bus].TCD->NBYTES_MLNO = 4;
       DMA[bus].TCD->SLAST = 0;
-      DMA[bus].TCD->DADDR = TDMBuffer32Bit[bus];
+      DMA[bus].TCD->DADDR = TDMDMA.Buffer32Bit[bus];
       DMA[bus].TCD->DOFF = 4;
-      DMA[bus].TCD->CITER_ELINKNO = sizeof(TDMBuffer32Bit[bus]) / 4;
-      DMA[bus].TCD->DLASTSGA = -sizeof(TDMBuffer32Bit[bus]);
-      DMA[bus].TCD->BITER_ELINKNO = sizeof(TDMBuffer32Bit[bus]) / 4;
+      DMA[bus].TCD->CITER_ELINKNO = sizeof(TDMDMA.Buffer32Bit[bus]) / 4;
+      DMA[bus].TCD->DLASTSGA = -sizeof(TDMDMA.Buffer32Bit[bus]);
+      DMA[bus].TCD->BITER_ELINKNO = sizeof(TDMDMA.Buffer32Bit[bus]) / 4;
       DMA[bus].TCD->CSR = DMA_TCD_CSR_INTHALF | DMA_TCD_CSR_INTMAJOR;
       DMA[bus].triggerAtHardwareEvent(bus==TDM1?DMAMUX_SOURCE_SAI1_RX:DMAMUX_SOURCE_SAI2_RX);
       if (Bits == 32)
@@ -871,21 +871,21 @@ void InputTDM::TDMISR16Bit(uint8_t bus) {
   DMA[bus].clearInterrupt();
 
   const uint16_t *src;
-  if (daddr < (uint32_t)TDMBuffer16Bit[bus] + sizeof(TDMBuffer16Bit[bus]) / 2) {
+  if (daddr < (uint32_t)TDMDMA.Buffer16Bit[bus] + sizeof(TDMDMA.Buffer16Bit[bus]) / 2) {
     // DMA is receiving to the first half of the buffer
     // need to remove data from the second half
-    src = &TDMBuffer16Bit[bus][TDM_FRAMES*TDM_FRAME_SIZE_16BIT/2];
+    src = &(TDMDMA.Buffer16Bit[bus][TDM_FRAMES*TDM_FRAME_SIZE_16BIT/2]);
   } else {
     // DMA is receiving to the second half of the buffer
     // need to remove data from the first half
-    src = &TDMBuffer16Bit[bus][0];
+    src = &(TDMDMA.Buffer16Bit[bus][0]);
   }
 
   if (DataHead[bus] >= NBuffer)
     DataHead[bus] -= NBuffer;
 
 #if IMXRT_CACHE_ENABLED >= 1
-  arm_dcache_delete((void*)src, sizeof(TDMBuffer16Bit[bus]) / 2);
+  arm_dcache_delete((void*)src, sizeof(TDMDMA.Buffer16Bit[bus]) / 2);
 #endif
   // copy from src into cyclic buffer:
   uint8_t nchannels = NChans[bus];
@@ -927,21 +927,21 @@ void InputTDM::TDMISR32Bit(uint8_t bus) {
   DMA[bus].clearInterrupt();
 
   const uint32_t *src;
-  if (daddr < (uint32_t)TDMBuffer32Bit[bus] + sizeof(TDMBuffer32Bit[bus]) / 2) {
+  if (daddr < (uint32_t)TDMDMA.Buffer32Bit[bus] + sizeof(TDMDMA.Buffer32Bit[bus]) / 2) {
     // DMA is receiving to the first half of the buffer
     // need to remove data from the second half
-    src = &TDMBuffer32Bit[bus][TDM_FRAMES*TDM_FRAME_SIZE_32BIT/2];
+    src = &(TDMDMA.Buffer32Bit[bus][TDM_FRAMES*TDM_FRAME_SIZE_32BIT/2]);
   } else {
     // DMA is receiving to the second half of the buffer
     // need to remove data from the first half
-    src = &TDMBuffer32Bit[bus][0];
+    src = &(TDMDMA.Buffer32Bit[bus][0]);
   }
 
   if (DataHead[bus] >= NBuffer)
     DataHead[bus] -= NBuffer;
 
 #if IMXRT_CACHE_ENABLED >= 1
-  arm_dcache_delete((void*)src, sizeof(TDMBuffer32Bit[bus]) / 2);
+  arm_dcache_delete((void*)src, sizeof(TDMDMA.Buffer32Bit[bus]) / 2);
 #endif
   // copy from src into cyclic buffer:
   uint8_t nchannels = NChans[bus];
